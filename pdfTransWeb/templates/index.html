@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF 处理助手</title>
+    <style>
+        :root {
+            --primary-color: #4a90e2;
+            --success-color: #2ecc71;
+            --bg-color: #f5f7fa;
+            --text-color: #333;
+        }
+
+        body {
+            font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+        }
+
+        .container {
+            background: white;
+            padding: 2.5rem;
+            border-radius: 16px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.05);
+            width: 100%;
+            max-width: 500px;
+            text-align: center;
+        }
+
+        h1 {
+            margin-bottom: 1.5rem;
+            font-size: 24px;
+            color: #2c3e50;
+        }
+
+        /* 上传区域样式 */
+        .upload-box {
+            border: 2px dashed #dcdfe6;
+            padding: 40px 20px;
+            border-radius: 12px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            margin-bottom: 20px;
+            background: #fafafa;
+        }
+
+        .upload-box:hover {
+            border-color: var(--primary-color);
+            background: #f0f7ff;
+        }
+
+        .upload-box.dragging {
+            border-color: var(--success-color);
+            background: #f0fff4;
+        }
+
+        .upload-icon {
+            font-size: 40px;
+            margin-bottom: 10px;
+            display: block;
+        }
+
+        #file-name {
+            color: #606266;
+            word-break: break-all;
+            margin-top: 10px;
+        }
+
+        /* 按钮样式 */
+        .btn-group {
+            display: flex;
+            gap: 12px;
+            justify-content: center;
+        }
+
+        button {
+            padding: 12px 24px;
+            border: none;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.1s, opacity 0.2s;
+        }
+
+        button:active {
+            transform: scale(0.98);
+        }
+
+        .btn-translate {
+            background-color: var(--primary-color);
+            color: white;
+        }
+
+        .btn-docx {
+            background-color: #909399;
+            color: white;
+        }
+
+        button:disabled {
+            background-color: #c0c4cc;
+            cursor: not-allowed;
+            opacity: 0.7;
+        }
+
+        /* 状态显示 */
+        .status-area {
+            margin-top: 25px;
+            min-height: 50px;
+        }
+
+        .loader {
+            display: none;
+            color: #e6a23c;
+            font-size: 14px;
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+
+        .result-card {
+            display: none;
+            background: #f0fff4;
+            border: 1px solid #c6f6d5;
+            padding: 15px;
+            border-radius: 8px;
+            text-align: left;
+        }
+
+        .result-card h3 {
+            margin-top: 0;
+            font-size: 16px;
+            color: #276749;
+        }
+
+        .download-link {
+            display: block;
+            color: var(--primary-color);
+            text-decoration: none;
+            margin: 8px 0;
+            font-size: 14px;
+            border-bottom: 1px solid transparent;
+            width: fit-content;
+        }
+
+        .download-link:hover {
+            border-bottom-color: var(--primary-color);
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>📄 PDF 处理助手</h1>
+
+    <!-- 隐藏的文件输入框 -->
+    <input type="file" id="fileInput" accept=".pdf" hidden>
+
+    <!-- 可点击/拖拽的上传区域 -->
+    <div class="upload-box" id="dropZone">
+        <span class="upload-icon">📤</span>
+        <p id="file-name">点击或将 PDF 拖拽到此处</p>
+    </div>
+
+    <div class="btn-group">
+        <button id="btnTranslate" class="btn-translate" disabled>翻译为中文</button>
+        <button id="btnDocx" class="btn-docx" disabled>转为 Docx</button>
+    </div>
+
+    <div class="status-area">
+        <div id="loader" class="loader">⏳ 正在努力处理中，请不要关闭页面...</div>
+
+        <div id="resultCard" class="result-card">
+            <h3>✅ 处理完成</h3>
+            <div id="downloadLinks"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+    const fileNameDisplay = document.getElementById('file-name');
+    const btnTranslate = document.getElementById('btnTranslate');
+    const btnDocx = document.getElementById('btnDocx');
+    const loader = document.getElementById('loader');
+    const resultCard = document.getElementById('resultCard');
+    const downloadLinks = document.getElementById('downloadLinks');
+
+    // 1. 点击上传区域触发文件选择
+    dropZone.onclick = () => fileInput.click();
+
+    // 2. 处理文件选择变化
+    fileInput.onchange = () => handleFileSelect(fileInput.files[0]);
+
+    // 3. 拖拽功能支持
+    dropZone.ondragover = (e) => {
+        e.preventDefault();
+        dropZone.classList.add('dragging');
+    };
+    dropZone.ondragleave = () => dropZone.classList.remove('dragging');
+    dropZone.ondrop = (e) => {
+        e.preventDefault();
+        dropZone.classList.remove('dragging');
+        const file = e.dataTransfer.files[0];
+        if (file && file.type === "application/pdf") {
+            fileInput.files = e.dataTransfer.files;
+            handleFileSelect(file);
+        } else {
+            alert("请上传 PDF 文件！");
+        }
+    };
+
+    function handleFileSelect(file) {
+        if (file) {
+            fileNameDisplay.innerText = "已选择: " + file.name;
+            btnTranslate.disabled = false;
+            btnDocx.disabled = false;
+            resultCard.style.display = 'none';
+        }
+    }
+
+    // 4. 发送请求给后端
+    async function startProcess(action) {
+        const file = fileInput.files[0];
+        if (!file) return;
+
+        // UI 状态控制
+        loader.style.display = 'block';
+        resultCard.style.display = 'none';
+        btnTranslate.disabled = true;
+        btnDocx.disabled = true;
+
+        const formData = new FormData();
+        formData.append('file', file);
+        formData.append('action', action);
+
+        try {
+            // 注意：这里请求的是我们在 urls.py 中定义的地址
+            const response = await fetch('/api/process/', {
+                method: 'POST',
+                body: formData
+            });
+
+            if (!response.ok) throw new Error('服务器响应异常');
+
+            const data = await response.json();
+
+            if (data.status === 'success') {
+                showResults(action, data);
+            } else {
+                alert("失败: " + data.message);
+            }
+        } catch (error) {
+            console.error(error);
+            alert("处理过程中发生错误，请检查网络或后端控制台");
+        } finally {
+            loader.style.display = 'none';
+            btnTranslate.disabled = false;
+            btnDocx.disabled = false;
+        }
+    }
+
+    function showResults(action, data) {
+        downloadLinks.innerHTML = ""; // 清空旧链接
+        resultCard.style.display = 'block';
+
+        if (action === 'translate') {
+            addLink(data.mono_url, "📥 下载单语对照版 (Mono)");
+            addLink(data.dual_url, "📥 下载中英双语版 (Dual)");
+        } else {
+            addLink(data.docx_url, "📥 下载转换后的 Word 文档 (.docx)");
+        }
+    }
+
+    function addLink(url, text) {
+        const a = document.createElement('a');
+        a.href = url;
+        a.className = 'download-link';
+        a.innerText = text;
+        a.target = "_blank"; // 新窗口下载
+        downloadLinks.appendChild(a);
+    }
+
+    // 绑定按钮事件
+    btnTranslate.onclick = () => startProcess('translate');
+    btnDocx.onclick = () => startProcess('docx');
+
+</script>
+
+</body>
+</html>
